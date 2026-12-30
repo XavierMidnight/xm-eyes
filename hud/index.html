@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HUD glance</title>
+<meta name="application-name" content="HUD glance">
+<meta name="description" content="A try-out with made-up tasks: what is running, and what needs you.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<!-- Nothing may be loaded or sent: this page is only what is in this file. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+/* Black is see-through on the glasses. Everything is sized from the screen: 1rem = 16 px at 600 x 600. */
+:root{--side:min(100vw,100vh,600px);font-size:calc(var(--side)/37.5);
+ --run:#5cf2d6;--need:#ffd166;--done:#a9c4ff;--ink:#fff;--soft:#c4dbd7}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;overflow:hidden}
+body{display:grid;place-items:center;color:var(--ink);font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+#app{width:var(--side);height:var(--side);padding:1.75rem;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:1rem}
+h1{font-size:2.75rem;line-height:1.1;font-weight:700;letter-spacing:-.02em}
+h1.need{color:var(--need)}
+h1.pop{animation:pop .7s cubic-bezier(.2,1.5,.4,1)}
+#foot{display:flex;justify-content:space-between;font-size:1.25rem;color:var(--soft)}
+#list{display:grid;grid-auto-rows:minmax(0,1fr);gap:.7rem;height:100%}
+button{font:inherit;color:inherit;text-align:left;background:#000;border:2px solid #35504d;border-radius:1.2rem;min-width:0}
+button:focus{outline:4px solid #fff;outline-offset:2px}
+.row{display:flex;align-items:center;gap:1.1rem;padding:0 1.1rem;color:var(--c);border-color:color-mix(in srgb,var(--c) 45%,#000)}
+.row.new{animation:glow 1.6s ease-in-out infinite}
+.row b,.row small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row b{font-size:1.75rem;line-height:1.25;font-weight:650;color:var(--ink)}
+.row small{font-size:1.35rem;line-height:1.3;color:var(--c)}
+.row span{min-width:0}
+svg{flex:none;width:3rem;height:3rem;fill:none;stroke:var(--c);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.turn{transform-origin:24px 24px;animation:turn 2.4s linear infinite}
+#one{height:100%;display:flex;flex-direction:column;gap:1rem;color:var(--c);animation:come .28s ease-out}
+#one .top{display:flex;align-items:center;gap:1rem;font-size:1.6rem;font-weight:650}
+#one h2{font-size:2.5rem;line-height:1.15;color:var(--ink)}
+#one p{font-size:1.75rem;line-height:1.35;color:var(--ink)}
+#one button{margin-top:auto;padding:.9rem 1.4rem;font-size:1.75rem;font-weight:650;text-align:center;border-color:var(--c)}
+.need{--c:var(--need)}.run{--c:var(--run)}.done{--c:var(--done)}
+[hidden]{display:none!important}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes glow{50%{border-color:var(--c);box-shadow:0 0 1.4rem -.2rem var(--c)}}
+@keyframes come{from{opacity:0;transform:scale(.94)}}
+@keyframes pop{0%{transform:scale(.8);opacity:.2}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main id="app">
+  <h1 id="head" role="status"></h1>
+  <section>
+    <div id="list"></div>
+    <div id="one" hidden></div>
+  </section>
+  <div id="foot"><span id="hint"></span><span>made-up example</span></div>
+</main>
+<script>
+// Made-up tasks. Nothing here comes from the real HUD.
+const tasks = [
+  {id:'castle', state:'need', title:'Save the castle picture?', line:'Claude needs your OK', text:'Claude finished the castle and wants to save it. Answer on your computer.'},
+  {id:'garden', state:'run', title:'Painting the garden', line:'About 4 minutes left', text:'The trees are done. The pond comes next.'},
+  {id:'songs', state:'run', title:'Sorting the songs', line:'Almost done', text:'40 of 48 songs have a place.'},
+  {id:'map', state:'done', title:'Treasure map', line:'Done', text:'The map is ready to look at on your computer.'},
+];
+const LATER = 15000;   // after this long, the songs need you too
+
+const SIGN = {
+  need:'<path d="M24 5 45 42H3Z"/><path d="M24 19v10M24 35.5v.1"/>',
+  run:'<circle cx="24" cy="24" r="18" opacity=".35"/><path class="turn" d="M24 6a18 18 0 0 1 18 18"/>',
+  done:'<circle cx="24" cy="24" r="19"/><path d="m15 25 6 6 12-13"/>',
+};
+const WORD = {need:'Needs you', run:'Running', done:'Done'};
+const $ = id => document.getElementById(id);
+const sorted = () => ['need','run','done'].flatMap(s => tasks.filter(t => t.state === s));
+let open = null, last = null;          // the task that is open; the row to come back to
+
+function el(tag, cls, text){
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+function sign(state){
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 48 48'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = SIGN[state];
+  return s;
+}
+
+function draw(){
+  const need = tasks.filter(t => t.state === 'need').length, run = tasks.filter(t => t.state === 'run').length;
+  $('head').textContent = need ? `${need} need${need === 1 ? 's' : ''} you` : `${run} running`;
+  $('head').classList.toggle('need', need > 0);
+  $('list').hidden = !!open; $('one').hidden = !open;
+  if (open) drawOne(tasks.find(t => t.id === open)); else drawList();
+}
+function drawList(){
+  $('hint').textContent = 'Pinch to open';
+  $('list').replaceChildren(...sorted().map(t => {
+    const b = el('button', `row ${t.state}${t.state === 'need' && !t.seen ? ' new' : ''}`), words = el('span');
+    b.dataset.id = t.id;
+    words.append(el('b', '', t.title), el('small', '', t.seen ? 'Seen, still waiting' : t.line));
+    b.append(sign(t.state), words);
+    b.onclick = () => { open = last = t.id; history.pushState({open}, ''); draw(); };
+    b.onfocus = () => { last = t.id; };
+    return b;
+  }));
+  (document.querySelector(`[data-id="${last}"]`) || $('list').firstChild).focus();
+}
+function drawOne(t){
+  $('hint').textContent = 'Swipe sideways: next one';
+  const box = $('one'), top = el('div', 'top'), ok = el('button', '', t.state === 'need' ? 'Got it' : 'Back to all');
+  box.className = t.state;
+  top.append(sign(t.state), el('span', '', WORD[t.state]));
+  ok.onclick = () => { if (t.state === 'need') t.seen = true; history.back(); };
+  box.replaceChildren(top, el('h2', '', t.title), el('p', '', t.text), ok);
+  ok.focus();
+}
+
+// The glasses send swipes as arrow keys and a pinch as Enter. Enter presses the chosen button by itself.
+addEventListener('keydown', e => {
+  const step = {ArrowUp:-1, ArrowDown:1, ArrowLeft:-1, ArrowRight:1}[e.key];
+  if (step){
+    e.preventDefault();
+    const side = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (open && side){
+      const all = sorted(), at = all.findIndex(t => t.id === open);
+      open = last = all[(at + step + all.length) % all.length].id;
+      history.replaceState({open}, '');
+      draw();
+    } else if (!open && !side){
+      const rows = [...$('list').children], at = rows.indexOf(document.activeElement);
+      rows[Math.max(0, Math.min(rows.length - 1, at + step))].focus();
+    }
+  }
+  // For a PC only: on the glasses their own Back does this.
+  if (e.key === 'Backspace' && open){ e.preventDefault(); history.back(); }
+});
+addEventListener('popstate', e => { open = e.state?.open || null; draw(); });
+
+// Two soft notes. A browser stays silent until the first pinch or key press.
+let sound;
+addEventListener('keydown', () => { try { sound ||= new AudioContext(); } catch {} });
+function chime(){
+  if (sound?.state !== 'running') return;
+  [660, 990].forEach((f, i) => {
+    const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + i * .16;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+    o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .5);
+  });
+}
+
+setTimeout(() => {
+  Object.assign(tasks.find(t => t.id === 'songs'), {state:'need', title:'Name the song list', line:'Claude has a question', text:'All 48 songs are sorted. What should the list be called? Answer on your computer.'});
+  draw();
+  $('head').classList.add('pop');
+  chime();
+}, LATER);
+
+history.replaceState({open:null}, '');
+draw();
+</script>
+</body>
+</html>
