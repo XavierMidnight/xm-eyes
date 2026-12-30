@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+<meta name="description" content="XM-Eyes — a sensor playground for Meta Ray-Ban Display: clock, compass, level, GPS, battery, focus timer, and a reaction game.">
+<meta name="mrbd-web-app-capable" content="yes">
+<title>👁 XM-Eyes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body {
+    width: 600px; height: 600px; overflow: hidden; margin: 0 auto;
+    color: #fff; font-family: system-ui, -apple-system, sans-serif;
+    transform-origin: top left;
+  }
+  #stage {
+    width: 600px; height: 600px; padding: 18px 26px 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  .brand { color: #00d4ff; font-size: 20px; font-weight: 700; letter-spacing: 3px; }
+  .brand .dot { color: #39ff88; }
+  #hint { font-size: 16px; color: rgba(255,255,255,0.65); }
+
+  #clockRow { display: flex; align-items: flex-end; gap: 20px; }
+  #clock { font-size: 74px; font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; }
+  #clock .ampm { font-size: 30px; color: #00d4ff; font-weight: 700; }
+  #dateBox { padding-bottom: 6px; }
+  #date { font-size: 24px; color: #9be7ff; font-weight: 600; }
+  #secs { font-size: 18px; color: rgba(255,255,255,0.6); font-variant-numeric: tabular-nums; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button.tile {
+    height: 106px; padding: 8px 16px; text-align: left;
+    background: rgba(0, 212, 255, 0.06); color: #fff;
+    border: 3px solid rgba(255,255,255,0.28); border-radius: 22px;
+    font: inherit; cursor: pointer; transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+    display: flex; flex-direction: column; justify-content: center; overflow: hidden;
+  }
+  button.tile:focus {
+    outline: none; border-color: #00d4ff;
+    box-shadow: 0 0 22px rgba(0, 212, 255, 0.5);
+    background: rgba(0, 212, 255, 0.16);
+  }
+  .tlabel { font-size: 14px; line-height: 1.15; font-weight: 700; letter-spacing: 2.5px; color: #9be7ff; text-transform: uppercase; }
+  .tbig { font-size: 34px; font-weight: 800; line-height: 1.08; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tsub { font-size: 16px; line-height: 1.2; color: rgba(255,255,255,0.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tileRow { display: flex; align-items: center; gap: 16px; }
+  .tileRow .grow { flex: 1; min-width: 0; }
+
+  /* Compass dial */
+  #dial {
+    position: relative; width: 64px; height: 64px; flex: none;
+    border: 3px solid rgba(255,255,255,0.4); border-radius: 50%;
+  }
+  #dial .n { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); font-size: 15px; font-weight: 800; color: #ff5470; }
+  #needle {
+    position: absolute; left: 50%; top: 50%; width: 4px; height: 26px;
+    background: #ff5470; border-radius: 2px;
+    transform-origin: 50% 100%; transform: translate(-50%, -100%) rotate(0deg);
+  }
+  #dial .hub { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #fff; transform: translate(-50%,-50%); }
+
+  /* Level bubble */
+  #levelRing {
+    position: relative; width: 64px; height: 64px; flex: none;
+    border: 3px solid rgba(255,255,255,0.4); border-radius: 50%;
+  }
+  #levelRing::before, #levelRing::after { content: ""; position: absolute; background: rgba(255,255,255,0.3); }
+  #levelRing::before { left: 50%; top: 6px; bottom: 6px; width: 2px; transform: translateX(-50%); }
+  #levelRing::after { top: 50%; left: 6px; right: 6px; height: 2px; transform: translateY(-50%); }
+  #levelRing .target {
+    position: absolute; left: 50%; top: 50%; width: 24px; height: 24px;
+    border: 2px solid rgba(57,255,136,0.7); border-radius: 50%; transform: translate(-50%,-50%);
+  }
+  #bubble {
+    position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; border-radius: 50%;
+    background: #ffe45e; box-shadow: 0 0 14px rgba(255,228,94,0.8);
+    transform: translate(-50%,-50%);
+  }
+  #bubble.level { background: #39ff88; box-shadow: 0 0 16px rgba(57,255,136,0.9); }
+
+  /* Bars */
+  .bar { height: 8px; border-radius: 5px; background: rgba(255,255,255,0.18); margin-top: 5px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0%; border-radius: 5px; background: #39ff88; transition: width 300ms ease; }
+  #focusBar > div { background: #00d4ff; transition: width 1s linear; }
+
+  /* Reaction game states */
+  #reactBtn.waiting { background: rgba(255,84,112,0.22); border-color: #ff5470; }
+  #reactBtn.go { background: #39ff88; border-color: #39ff88; color: #000; }
+  #reactBtn.go .tlabel, #reactBtn.go .tsub { color: rgba(0,0,0,0.75); }
+  #reactBtn:focus.go { box-shadow: 0 0 30px rgba(57,255,136,0.8); }
+
+  #status { font-size: 20px; color: #ffe45e; min-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #pinchBtn {
+    height: 54px; flex-direction: row; align-items: center; gap: 18px; padding: 8px 20px;
+  }
+  #pinchBtn .tbig { font-size: 32px; }
+  #pinchBtn .tsub { font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <header>
+    <div class="brand">👁 XM-EYES <span class="dot">●</span></div>
+    <div id="hint">swipe = move · pinch = select</div>
+  </header>
+
+  <div id="clockRow">
+    <div id="clock">--:--</div>
+    <div id="dateBox">
+      <div id="date"></div>
+      <div id="secs"></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <button class="tile focusable" id="compassBtn">
+      <div class="tileRow">
+        <div id="dial"><span class="n">N</span><div id="needle"></div><div class="hub"></div></div>
+        <div class="grow">
+          <div class="tlabel">Compass</div>
+          <div class="tbig" id="heading">—°</div>
+          <div class="tsub" id="headingSub">pinch: enable</div>
+        </div>
+      </div>
+    </button>
+
+    <button class="tile focusable" id="levelBtn">
+      <div class="tileRow">
+        <div id="levelRing"><div class="target"></div><div id="bubble"></div></div>
+        <div class="grow">
+          <div class="tlabel">Level</div>
+          <div class="tbig" id="tilt">—°</div>
+          <div class="tsub" id="tiltSub">pinch: zero it here</div>
+        </div>
+      </div>
+    </button>
+
+    <button class="tile focusable" id="gpsBtn">
+      <div class="tlabel">GPS</div>
+      <div class="tbig mono" id="coords" style="font-size:21px;">not started</div>
+      <div class="tsub" id="gpsSub">pinch: start locating</div>
+    </button>
+
+    <button class="tile focusable" id="battBtn">
+      <div class="tlabel">Battery</div>
+      <div class="tbig" id="batt">—%</div>
+      <div class="bar" id="battBar"><div></div></div>
+      <div class="tsub" id="battSub" style="margin-top:4px;">checking…</div>
+    </button>
+
+    <button class="tile focusable" id="focusBtn">
+      <div class="tlabel">Focus 25</div>
+      <div class="tbig" id="timer">25:00</div>
+      <div class="bar" id="focusBar"><div></div></div>
+      <div class="tsub" id="timerLabel" style="margin-top:4px;">pinch: start focus</div>
+    </button>
+
+    <button class="tile focusable" id="reactBtn">
+      <div class="tlabel">Reaction</div>
+      <div class="tbig" id="reactBig">Ready?</div>
+      <div class="tsub" id="reactSub">wait for green, pinch fast</div>
+    </button>
+  </div>
+
+  <div id="status">Sensors wake on pinch. Nothing leaves this page.</div>
+
+  <button class="tile focusable" id="pinchBtn">
+    <span class="tlabel">Pinches</span>
+    <span class="tbig">✦ <span id="pings">0</span></span>
+    <span class="tsub">last input: <span id="last">—</span></span>
+  </button>
+</div>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status'), lastEl = $('last');
+
+  // Fit the 600x600 stage to smaller viewports (phone preview); glasses are 1:1.
+  function fit() {
+    var s = Math.min(1, window.innerWidth / 600, window.innerHeight / 600);
+    document.body.style.transform = 'scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit); fit();
+
+  /* ---------- Clock ---------- */
+  function tickClock() {
+    var now = new Date();
+    var h = now.getHours(), ampm = h >= 12 ? 'PM' : 'AM';
+    var h12 = h % 12; if (h12 === 0) h12 = 12;
+    var m = now.getMinutes();
+    $('clock').innerHTML = h12 + ':' + (m < 10 ? '0' : '') + m + ' <span class="ampm">' + ampm + '</span>';
+    $('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    var s = now.getSeconds();
+    $('secs').textContent = ':' + (s < 10 ? '0' : '') + s + ' · ' + now.getFullYear();
+  }
+  tickClock(); setInterval(tickClock, 500);
+
+  /* ---------- Orientation: compass + level ---------- */
+  var orientSeen = false, lastBeta = null, lastGamma = null;
+  var zeroBeta = 0, zeroGamma = 0;
+  var CARDINALS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+
+  function onOrient(e) {
+    var heading = null;
+    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+      heading = e.webkitCompassHeading;                       // iOS: true compass
+    } else if (e.alpha !== null && e.alpha !== undefined) {
+      heading = (360 - e.alpha) % 360;                        // alpha runs counter-clockwise
+    }
+    if (heading === null && e.beta === null) return;
+    orientSeen = true;
+
+    if (heading !== null) {
+      var deg = Math.round(heading);
+      $('heading').textContent = deg + '° ' + CARDINALS[Math.round(deg / 22.5) % 16];
+      $('headingSub').textContent = e.absolute || e.webkitCompassHeading !== undefined
+        ? 'live heading' : 'relative heading (no true north)';
+      $('needle').style.transform = 'translate(-50%,-100%) rotate(' + (-heading) + 'deg)';
+    }
+    if (e.beta !== null && e.gamma !== null) {
+      lastBeta = e.beta; lastGamma = e.gamma;
+      var db = e.beta - zeroBeta, dg = e.gamma - zeroGamma;
+      var tilt = Math.sqrt(db * db + dg * dg);
+      $('tilt').textContent = tilt.toFixed(1) + '°';
+      $('tiltSub').textContent = tilt < 1.5 ? 'dead level ✓' : 'pitch ' + db.toFixed(0) + '° · roll ' + dg.toFixed(0) + '°';
+      var max = 22; // px of bubble travel
+      var x = Math.max(-max, Math.min(max, dg * 1.4));
+      var y = Math.max(-max, Math.min(max, db * 1.4));
+      var bubble = $('bubble');
+      bubble.style.transform = 'translate(calc(-50% + ' + x + 'px), calc(-50% + ' + y + 'px))';
+      bubble.className = tilt < 1.5 ? 'level' : '';
+    }
+  }
+
+  var orientListening = false;
+  function listenOrientation() {
+    if (orientListening) return;
+    orientListening = true;
+    window.addEventListener('deviceorientationabsolute', onOrient);
+    window.addEventListener('deviceorientation', onOrient);
+    setTimeout(function () {
+      if (!orientSeen) {
+        $('headingSub').textContent = 'no sensor stream here';
+        $('tiltSub').textContent = 'glasses may not expose tilt';
+        statusEl.textContent = 'No orientation data — this browser isn’t sharing sensors.';
+      }
+    }, 2500);
+  }
+  // Start listening right away where no permission gate exists; pinch handles iOS-style gates.
+  if (!(window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function')) {
+    listenOrientation();
+  }
+
+  $('compassBtn').addEventListener('click', function () {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(function (res) {
+        if (res === 'granted') { listenOrientation(); statusEl.textContent = 'Sensors on. Turn your head — watch the needle.'; }
+        else statusEl.textContent = 'Sensor permission denied.';
+      }).catch(function () { statusEl.textContent = 'Sensor permission unavailable.'; });
+    } else if (!window.DeviceOrientationEvent) {
+      statusEl.textContent = 'No orientation API in this browser.';
+      $('headingSub').textContent = 'not supported here';
+    } else {
+      listenOrientation();
+      statusEl.textContent = orientSeen ? 'Compass live.' : 'Listening for sensors… move a little.';
+    }
+  });
+
+  $('levelBtn').addEventListener('click', function () {
+    if (lastBeta === null) { statusEl.textContent = 'No tilt data yet — enable sensors on Compass.'; return; }
+    zeroBeta = lastBeta; zeroGamma = lastGamma;
+    statusEl.textContent = 'Zeroed. Bubble now reads from this pose.';
+  });
+
+  /* ---------- GPS ---------- */
+  var watchId = null;
+  function fmtCoord(v, pos, neg) {
+    return Math.abs(v).toFixed(4) + '°' + (v >= 0 ? pos : neg);
+  }
+  $('gpsBtn').addEventListener('click', function () {
+    if (!navigator.geolocation) {
+      $('coords').textContent = 'no GPS API';
+      $('gpsSub').textContent = 'not exposed in this browser';
+      statusEl.textContent = 'Geolocation isn’t available here.';
+      return;
+    }
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId); watchId = null;
+      $('gpsSub').textContent = 'stopped · pinch: start again';
+      statusEl.textContent = 'GPS off.';
+      return;
+    }
+    $('coords').textContent = 'locating…';
+    $('gpsSub').textContent = 'waiting for a fix';
+    watchId = navigator.geolocation.watchPosition(function (p) {
+      var c = p.coords;
+      $('coords').textContent = fmtCoord(c.latitude, 'N', 'S') + ' ' + fmtCoord(c.longitude, 'E', 'W');
+      var bits = ['±' + Math.round(c.accuracy) + 'm'];
+      if (c.speed !== null && !isNaN(c.speed)) bits.push((c.speed * 2.23694).toFixed(0) + ' mph');
+      if (c.heading !== null && !isNaN(c.heading)) bits.push(Math.round(c.heading) + '° course');
+      $('gpsSub').textContent = bits.join(' · ');
+      statusEl.textContent = 'GPS fix locked. Shown only here, never sent.';
+    }, function (err) {
+      watchId = null;
+      $('coords').textContent = err.code === 1 ? 'permission denied' : 'no fix yet';
+      $('gpsSub').textContent = err.code === 1 ? 'allow location, then pinch' : 'pinch: try again';
+      statusEl.textContent = 'GPS: ' + err.message;
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  });
+
+  /* ---------- Battery ---------- */
+  function renderBattery(b) {
+    var pct = Math.round(b.level * 100);
+    $('batt').textContent = pct + '%';
+    $('battBar').firstElementChild.style.width = pct + '%';
+    $('battBar').firstElementChild.style.background = pct <= 20 ? '#ff5470' : '#39ff88';
+    $('battSub').textContent = b.charging ? 'charging ⚡' : 'on battery';
+  }
+  function loadBattery() {
+    if (!navigator.getBattery) {
+      $('batt').textContent = '—%';
+      $('battSub').textContent = 'not exposed here';
+      return;
+    }
+    navigator.getBattery().then(function (b) {
+      renderBattery(b);
+      b.addEventListener('levelchange', function () { renderBattery(b); });
+      b.addEventListener('chargingchange', function () { renderBattery(b); });
+    }).catch(function () { $('battSub').textContent = 'not exposed here'; });
+  }
+  loadBattery();
+  $('battBtn').addEventListener('click', function () {
+    loadBattery();
+    statusEl.textContent = navigator.getBattery ? 'Battery refreshed.' : 'This browser hides battery level.';
+  });
+
+  /* ---------- Focus timer ---------- */
+  var TOTAL = 25 * 60, remaining = TOTAL, timerId = null;
+  function renderTimer() {
+    var m = Math.floor(remaining / 60), s = remaining % 60;
+    $('timer').textContent = m + ':' + (s < 10 ? '0' : '') + s;
+    $('focusBar').firstElementChild.style.width = ((TOTAL - remaining) / TOTAL * 100) + '%';
+  }
+  $('focusBtn').addEventListener('click', function () {
+    if (timerId) {
+      clearInterval(timerId); timerId = null;
+      $('timerLabel').textContent = 'pinch: resume focus';
+      statusEl.textContent = 'Paused. Pinch again to resume.';
+      return;
+    }
+    if (remaining <= 0) { remaining = TOTAL; renderTimer(); }
+    $('timerLabel').textContent = 'pinch: pause';
+    statusEl.textContent = 'Focus running. One thing at a time.';
+    timerId = setInterval(function () {
+      remaining--; renderTimer();
+      if (remaining <= 0) {
+        clearInterval(timerId); timerId = null;
+        $('timerLabel').textContent = 'pinch: start focus';
+        statusEl.textContent = 'Done. 25 minutes, banked. ✅';
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      }
+    }, 1000);
+  });
+
+  /* ---------- Reaction game ---------- */
+  var reactState = 'idle', reactTimer = null, goAt = 0, best = null;
+  $('reactBtn').addEventListener('click', function () {
+    var btn = $('reactBtn');
+    if (reactState === 'idle' || reactState === 'done') {
+      reactState = 'waiting';
+      btn.className = 'tile focusable waiting';
+      $('reactBig').textContent = 'Wait…';
+      $('reactSub').textContent = 'pinch when it turns green';
+      statusEl.textContent = 'Steady…';
+      reactTimer = setTimeout(function () {
+        reactState = 'go'; goAt = performance.now();
+        btn.className = 'tile focusable go';
+        $('reactBig').textContent = 'PINCH!';
+        $('reactSub').textContent = 'now now now';
+      }, 1200 + Math.random() * 2300);
+    } else if (reactState === 'waiting') {
+      clearTimeout(reactTimer);
+      reactState = 'done';
+      btn.className = 'tile focusable';
+      $('reactBig').textContent = 'Too soon!';
+      $('reactSub').textContent = 'pinch to retry';
+      statusEl.textContent = 'Jumped the gun. Neural Band is quicker than you think.';
+    } else if (reactState === 'go') {
+      var ms = Math.round(performance.now() - goAt);
+      reactState = 'done';
+      btn.className = 'tile focusable';
+      if (best === null || ms < best) best = ms;
+      $('reactBig').textContent = ms + ' ms';
+      $('reactSub').textContent = 'best ' + best + ' ms · pinch: again';
+      statusEl.textContent = ms < 250 ? 'Blink-fast. ⚡' : ms < 400 ? 'Solid pinch.' : 'Warm-up lap. Go again.';
+    }
+  });
+
+  /* ---------- Pinch counter (counts every activation) ---------- */
+  var pings = 0;
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.focusable')) return;
+    pings++;
+    $('pings').textContent = pings;
+  }, true);
+  $('pinchBtn').addEventListener('click', function () {
+    statusEl.textContent = 'Ping received. Band input is live. ✦';
+  });
+
+  /* ---------- Neural Band / captouch: arrows + Enter, grid-aware ---------- */
+  function moveFocus(dir) {
+    var items = Array.prototype.slice.call(document.querySelectorAll('.focusable'));
+    var cur = document.activeElement;
+    if (items.indexOf(cur) === -1) { items[0].focus(); return; }
+    var r = cur.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var bestEl = null, bestScore = Infinity;
+    items.forEach(function (el) {
+      if (el === cur) return;
+      var b = el.getBoundingClientRect();
+      var dx = (b.left + b.width / 2) - cx, dy = (b.top + b.height / 2) - cy;
+      var primary, secondary;
+      if (dir === 'left')       { if (dx >= -4) return; primary = -dx; secondary = Math.abs(dy); }
+      else if (dir === 'right') { if (dx <= 4) return;  primary = dx;  secondary = Math.abs(dy); }
+      else if (dir === 'up')    { if (dy >= -4) return; primary = -dy; secondary = Math.abs(dx); }
+      else                      { if (dy <= 4) return;  primary = dy;  secondary = Math.abs(dx); }
+      var score = primary + secondary * 2.5;
+      if (score < bestScore) { bestScore = score; bestEl = el; }
+    });
+    if (bestEl) bestEl.focus();
+  }
+  document.addEventListener('keydown', function (e) {
+    var names = { ArrowUp: '↑ up', ArrowDown: '↓ down', ArrowLeft: '← left',
+                  ArrowRight: '→ right', Enter: 'pinch / Enter', Escape: 'back' };
+    if (!names[e.key]) return;
+    lastEl.textContent = names[e.key];
+    if (e.key === 'ArrowUp') moveFocus('up');
+    else if (e.key === 'ArrowDown') moveFocus('down');
+    else if (e.key === 'ArrowLeft') moveFocus('left');
+    else if (e.key === 'ArrowRight') moveFocus('right');
+    else if (e.key === 'Enter' && document.activeElement.classList.contains('focusable')) {
+      document.activeElement.click();
+    }
+    e.preventDefault();
+  });
+
+  $('compassBtn').focus();
+</script>
+</body>
+</html>
